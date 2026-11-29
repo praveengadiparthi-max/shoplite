@@ -1,14 +1,20 @@
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 
 import bcrypt
-from fastapi import FastAPI, HTTPException
+import jwt
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 # Required: crash at startup if missing ("fail fast")
 DATABASE_URL = os.environ["DATABASE_URL"]
+JWT_SECRET = os.environ["JWT_SECRET"]
+JWT_ALGORITHM = "HS256"
+TOKEN_MINUTES = 60
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
@@ -67,4 +73,64 @@ def register(req: RegisterRequest):
             ).one()
     except IntegrityError:
         raise HTTPException(status_code=409, detail="email already registered")
+    return {"id": row.id, "email": row.email}
+
+
+# ---------- Login (step 4) ----------
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+@app.post("/login", response_model=TokenOut)
+def login(req: LoginRequest):
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT id, password_hash FROM users WHERE email = :email"),
+            {"email": req.email},
+        ).first()
+
+    # Same error for "no such user" and "wrong password",
+    # so nobody can use this to discover which emails are registered.
+    if row is None or not bcrypt.checkpw(req.password.encode(), row.password_hash.encode()):
+        raise HTTPException(status_code=401, detail="invalid email or password")
+
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(row.id),                              # user id (must be a string)
+        "iat": now,                                      # issued at
+        "exp": now + timedelta(minutes=TOKEN_MINUTES),   # expires
+    }
+    token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    return {"access_token": token}
+    
+
+bearer = HTTPBearer()  # reads the "Authorization: Bearer <token>" header
+
+
+def current_user_id(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> int:
+    try:
+        payload = jwt.decode(creds.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="invalid token")
+    return int(payload["sub"])
+
+
+@app.get("/me", response_model=UserOut)
+def me(user_id: int = Depends(current_user_id)):
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT id, email FROM users WHERE id = :id"),
+            {"id": user_id},
+        ).first()
+    if row is None:
+        raise HTTPException(status_code=401, detail="user no longer exists")
     return {"id": row.id, "email": row.email}
