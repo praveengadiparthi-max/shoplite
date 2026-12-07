@@ -1,7 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-
+from fastapi.middleware.cors import CORSMiddleware
 import bcrypt
 import jwt
 from fastapi import Depends, FastAPI, HTTPException
@@ -37,7 +37,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="user-service", lifespan=lifespan)
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/health")
 def health():
