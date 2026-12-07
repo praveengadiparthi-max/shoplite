@@ -172,34 +172,24 @@ function App() {
     setCart((current) => current.filter((l) => l.product_id !== productId))
   }
 
-  // order-service takes one product per order, so checkout sends one order per cart line
+  // Checkout sends the whole cart as ONE order: {"items": [{product_id, quantity}, ...]}
   async function checkout() {
     setCheckingOut(true)
-    const failed = []
-    let placed = 0
-    let total = 0
-    let lastError = ''
-    for (const line of cart) {
-      try {
-        const order = await authFetch(`${ORDER_API}/orders`, {
-          method: 'POST',
-          body: JSON.stringify({ product_id: line.product_id, quantity: line.quantity }),
-        })
-        placed += 1
-        total += order.total
-      } catch (err) {
-        failed.push(line)
-        lastError = err.message
-      }
+    try {
+      const order = await authFetch(`${ORDER_API}/orders`, {
+        method: 'POST',
+        body: JSON.stringify({
+          items: cart.map((l) => ({ product_id: l.product_id, quantity: l.quantity })),
+        }),
+      })
+      setCart([])
+      loadOrders()
+      notify(`Order #${order.id} placed: ${order.items.length} item(s), ${money(order.total)}`)
+    } catch (err) {
+      notify(err.message, 'error') // the cart is kept, so you can try again
+    } finally {
+      setCheckingOut(false)
     }
-    setCart(failed) // keep only the lines that did not go through
-    if (placed > 0) loadOrders()
-    if (failed.length === 0) {
-      notify(`Checkout complete: ${placed} order(s), ${money(total)}`)
-    } else {
-      notify(`${failed.length} item(s) could not be ordered: ${lastError}`, 'error')
-    }
-    setCheckingOut(false)
   }
 
   const cartCount = cart.reduce((sum, l) => sum + l.quantity, 0)
@@ -346,13 +336,21 @@ function App() {
               ) : (
                 <>
                   <ul className="order-list">
-                    {[...orders].reverse().map((o) => (
+                    {orders.map((o) => (
                       <li key={o.id}>
-                        <div>
-                          <strong>{iconFor(o.product_name)} {o.product_name}</strong>
-                          <small>Order #{o.id} · qty {o.quantity}</small>
+                        <div className="order-head">
+                          <strong>Order #{o.id}</strong>
+                          <span>{money(o.total)}</span>
                         </div>
-                        <span>{money(o.total)}</span>
+                        <small>{new Date(o.created_at).toLocaleString()}</small>
+                        <ul className="order-items">
+                          {o.items.map((it, idx) => (
+                            <li key={idx}>
+                              <span>{iconFor(it.product_name)} {it.product_name} × {it.quantity}</span>
+                              <span>{money(it.line_total)}</span>
+                            </li>
+                          ))}
+                        </ul>
                       </li>
                     ))}
                   </ul>

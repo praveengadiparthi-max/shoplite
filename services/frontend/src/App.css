@@ -318,27 +318,39 @@
   overflow-y: auto;
 }
 
-.order-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.order-list > li {
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
 }
 
-.order-list li div {
+.order-head {
   display: flex;
-  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.order-head span {
+  font-weight: 700;
 }
 
 .order-list small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
 }
 
-.order-list li > span {
-  font-weight: 700;
+.order-items {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+}
+
+.order-items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--muted);
+  padding: 2px 0;
 }
 
 .order-total {
