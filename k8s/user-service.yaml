@@ -1,0 +1,60 @@
+# ---------- Deployment: "keep 1 user-service pods running" ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  labels:
+    app: user-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: user-service          # (A) "the pods I manage have this label"
+  template:                         # ↓ the blueprint for each pod
+    metadata:
+      labels:
+        app: user-service        # (B) each pod gets this label — must match (A)
+    spec:
+      containers:
+        - name: user-service
+          image: user-service:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8003
+          envFrom:                  # loads POSTGRES_* and JWT_SECRET from the Secret
+            - secretRef:
+                name: shoplite-secrets
+          env:                      # $(VAR) = Kubernetes fills in values from above
+            - name: DATABASE_URL
+              value: postgresql+psycopg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+          readinessProbe:           # "ready for traffic?"
+            httpGet:
+              path: /health
+              port: 8003
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:            # "still alive? if not → restart"
+            httpGet:
+              path: /health
+              port: 8003
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:               # minimum the scheduler reserves
+              cpu: 50m
+              memory: 64Mi
+            limits:                 # hard ceiling
+              cpu: 250m
+              memory: 256Mi
+---
+# ---------- Service: stable name in front of the pods ----------
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service             # → DNS name "user-service" (same as compose!)
+spec:
+  selector:
+    app: user-service            # (C) send traffic to pods with this label — matches (B)
+  ports:
+    - port: 8003                    # the Service's port
+      targetPort: 8003              # the container's port
