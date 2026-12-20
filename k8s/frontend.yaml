@@ -1,4 +1,4 @@
-# frontend = the shop website (React files served by nginx)
+# frontend = the shop website (React files served by nginx as a normal user)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,20 +13,34 @@ spec:
       labels:
         app: frontend
     spec:
+      securityContext:              # rules for the whole pod
+        runAsNonRoot: true
+        runAsUser: 101              # nginx's normal user
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: frontend
-          image: frontend:v1
+          image: frontend:v2
           imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 80
+            - containerPort: 8080
+          securityContext:          # rules for this container
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp             # nginx needs ONE writable folder
+              mountPath: /tmp
           readinessProbe:
             httpGet:
               path: /
-              port: 80
+              port: 8080
           livenessProbe:
             httpGet:
               path: /
-              port: 80
+              port: 8080
           resources:
             requests:
               cpu: 20m
@@ -34,6 +48,9 @@ spec:
             limits:
               cpu: 100m
               memory: 64Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}              # a small empty scratch folder for the pod
 ---
 apiVersion: v1
 kind: Service
@@ -43,5 +60,5 @@ spec:
   selector:
     app: frontend
   ports:
-    - port: 80
-      targetPort: 80
+    - port: 80                      # what Traefik talks to (unchanged)
+      targetPort: 8080              # where nginx now listens

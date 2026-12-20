@@ -1,0 +1,22 @@
+# Only user-service and order-service may connect to Postgres
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-allow-apps
+spec:
+  podSelector:                 # WHO is protected
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress                  # control traffic COMING IN
+  ingress:
+    - from:                    # the guest list
+        - podSelector:
+            matchLabels:
+              app: user-service
+        - podSelector:
+            matchLabels:
+              app: order-service
+      ports:
+        - protocol: TCP
+          port: 5432           # and only on the Postgres port

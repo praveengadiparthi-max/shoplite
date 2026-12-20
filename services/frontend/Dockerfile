@@ -6,7 +6,8 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-# ---- Stage 2: serve ----
-FROM nginx:1.27-alpine
+# ---- Stage 2: serve (nginx that runs as a normal user) ----
+FROM nginxinc/nginx-unprivileged:1.30-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
+USER 101
+EXPOSE 8080

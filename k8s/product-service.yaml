@@ -15,12 +15,23 @@ spec:
       labels:
         app: product-service        # (B) each pod gets this label — must match (A)
     spec:
+      securityContext:              # rules for the whole pod
+        runAsNonRoot: true          # refuse to start if the user is root
+        runAsUser: 10001            # run as our appuser
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault      # block risky kernel actions
       containers:
         - name: product-service
-          image: product-service:v1
+          image: product-service:v2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8001
+          securityContext:                  # rules for this container
+            allowPrivilegeEscalation: false # can't make itself more powerful
+            readOnlyRootFilesystem: true    # can't change its own files
+            capabilities:
+              drop: ["ALL"]                 # remove all extra admin powers
           readinessProbe:           # "ready for traffic?"
             httpGet:
               path: /health
