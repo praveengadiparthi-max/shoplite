@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 
-const PRODUCT_API = 'http://localhost:8001'
-const ORDER_API = 'http://localhost:8002'
-const USER_API = 'http://localhost:8003'
+const PRODUCT_API = ''
+const ORDER_API = ''
+const USER_API = ''
 
 // Simple picture for each product (no image files needed)
 const PRODUCT_ICONS = { keyboard: '⌨️', mouse: '🖱️', monitor: '🖥️' }

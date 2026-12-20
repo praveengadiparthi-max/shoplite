@@ -1,0 +1,52 @@
+# Ingress = the receptionist's instruction sheet (path -> service)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shoplite
+spec:
+  ingressClassName: traefik          # which receptionist reads this sheet
+  rules:
+    - http:
+        paths:
+          - path: /products          # /products and /products/1 ...
+            pathType: Prefix
+            backend:
+              service:
+                name: product-service
+                port:
+                  number: 8001
+          - path: /orders
+            pathType: Prefix
+            backend:
+              service:
+                name: order-service
+                port:
+                  number: 8002
+          - path: /register
+            pathType: Prefix
+            backend:
+              service:
+                name: user-service
+                port:
+                  number: 8003
+          - path: /login
+            pathType: Prefix
+            backend:
+              service:
+                name: user-service
+                port:
+                  number: 8003
+          - path: /me
+            pathType: Prefix
+            backend:
+              service:
+                name: user-service
+                port:
+                  number: 8003
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

@@ -1,0 +1,11 @@
+# Traefik settings for our 1-node kind cluster
+nodeSelector:
+  ingress-ready: "true"     # run on the node that has the laptop's port 80
+ports:
+  web:
+    hostPort: 80            # laptop port 80  -> Traefik
+  websecure:
+    hostPort: 443           # laptop port 443 -> Traefik (HTTPS, later)
+service:
+  spec:
+    type: NodePort          # no cloud load balancer in kind
