@@ -1,0 +1,35 @@
+# Settings for kube-prometheus-stack in kind (a small laptop cluster)
+
+alertmanager:
+  enabled: false        # the "send alerts to Slack/email" part — not needed yet
+
+# kind hides these 4 inside the control-plane node, so Prometheus
+# can't reach them; turn them off to avoid red "target down" errors
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    retention: 2d       # keep 2 days of history (saves disk)
+    resources:
+      requests:
+        cpu: 100m
+        memory: 400Mi
+      limits:
+        memory: 1Gi     # don't let it eat the laptop
+
+grafana:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi        # was 256Mi — too tight for Grafana 13
+  livenessProbe:
+    initialDelaySeconds: 300   # give it 5 minutes to start before asking "are you alive?"
