@@ -1,0 +1,23 @@
+name: CI                         # the name you'll see on GitHub
+
+on:                              # WHEN to run
+  push:
+    branches: [main]             # every push to main
+  pull_request:                  # every pull request
+
+jobs:
+  test-product-service:          # one job = one fresh computer
+    runs-on: ubuntu-latest       # a Linux machine from GitHub (free)
+    defaults:
+      run:
+        working-directory: services/product-service   # like "cd" for every step
+
+    steps:
+      - uses: actions/checkout@v7        # 1. download your code
+      - uses: actions/setup-python@v7    # 2. install Python 3.12
+        with:
+          python-version: "3.12"
+          cache: pip                     #    remember downloaded packages → faster next time
+          cache-dependency-path: services/product-service/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt   # 3. install packages
+      - run: pytest -v                              # 4. run the tests
