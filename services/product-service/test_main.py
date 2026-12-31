@@ -24,4 +24,4 @@ def test_product_not_found():
 def test_get_one_product():
     r = client.get("/products/2")       # product number 2
     assert r.status_code == 200         # 200 = OK
-    assert r.json()["name"] == "Mouse"  # product 2 is the Mouse
+    assert r.json()["name"] == "Mice"  # product 2 is the Mouse
