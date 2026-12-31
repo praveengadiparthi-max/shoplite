@@ -32,11 +32,19 @@ jobs:
   scan-product-service:
     needs: test-product-service          # only run if the tests passed
     runs-on: ubuntu-latest
+    permissions:
+      contents: read                     # read the code
+      packages: write                    # allowed to push images to ghcr.io
+    env:
+      IMAGE: ghcr.io/praveengadiparthi-max/shoplite-product-service
     steps:
       - uses: actions/checkout@v7
 
       - name: Build image
-        run: docker build -t product-service:ci services/product-service
+        run: |
+          docker build -t product-service:ci \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            services/product-service
 
       - name: Trivy scan (fail on CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
@@ -46,3 +54,19 @@ jobs:
           severity: CRITICAL         # only care about the worst problems
           ignore-unfixed: true       # skip holes that have no fix yet
           exit-code: "1"             # found any? → exit 1 → red ❌
+
+      # ---- only reached if tests, SonarQube and Trivy all passed ----
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'      # pushes to main only, not pull requests
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Tag and push image
+        if: github.event_name == 'push'
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)       # e.g. 6814528
+          docker tag product-service:ci $IMAGE:$SHORT_SHA
+          docker tag product-service:ci $IMAGE:latest
+          docker push $IMAGE:$SHORT_SHA
+          docker push $IMAGE:latest
+          echo "Pushed $IMAGE:$SHORT_SHA" >> $GITHUB_STEP_SUMMARY
