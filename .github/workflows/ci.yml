@@ -21,3 +21,21 @@ jobs:
           cache-dependency-path: services/product-service/requirements-dev.txt
       - run: pip install -r requirements-dev.txt   # 3. install packages
       - run: pytest -v                              # 4. run the tests
+
+  scan-product-service:
+    needs: test-product-service          # only run if the tests passed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image
+        run: docker build -t product-service:ci services/product-service
+
+      - name: Trivy scan (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: product-service:ci
+          version: v0.77.0           # same Trivy version as on your laptop
+          severity: CRITICAL         # only care about the worst problems
+          ignore-unfixed: true       # skip holes that have no fix yet
+          exit-code: "1"             # found any? → exit 1 → red ❌
