@@ -14,13 +14,20 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7        # 1. download your code
+        with:
+          fetch-depth: 0                 #    full git history: SonarQube needs it to spot "new code"
       - uses: actions/setup-python@v7    # 2. install Python 3.12
         with:
           python-version: "3.12"
           cache: pip                     #    remember downloaded packages → faster next time
           cache-dependency-path: services/product-service/requirements-dev.txt
       - run: pip install -r requirements-dev.txt   # 3. install packages
-      - run: pytest -v                              # 4. run the tests
+      - run: pytest -v --cov=. --cov-report=xml     # 4. run the tests + write coverage.xml
+
+      - name: SonarQube Cloud scan + quality gate   # 5. code review robot
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079  # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}   # the secret you added in GitHub
 
   scan-product-service:
     needs: test-product-service          # only run if the tests passed
