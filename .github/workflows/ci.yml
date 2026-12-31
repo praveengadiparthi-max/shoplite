@@ -59,7 +59,9 @@ jobs:
 
       - name: Log in to GitHub Container Registry
         if: github.event_name == 'push'      # pushes to main only, not pull requests
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}   # hand the secret over as an env variable...
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin   # ...not pasted into the script
 
       - name: Tag and push image
         if: github.event_name == 'push'
