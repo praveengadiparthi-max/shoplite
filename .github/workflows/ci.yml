@@ -5,7 +5,14 @@ on:                              # WHEN to run
     branches: [main]             # every push to main
   pull_request:                  # every pull request
 
+# The pipeline:
+#   test-product ─┐
+#   test-user    ─┼─► sonar ─► build-scan-push (x4: product, user, order, frontend)
+#   test-order   ─┘
+
 jobs:
+  # ============ 1. TESTS (3 jobs, run side by side) ============
+
   test-product-service:          # one job = one fresh computer
     runs-on: ubuntu-latest       # a Linux machine from GitHub (free)
     defaults:
@@ -14,8 +21,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7        # 1. download your code
-        with:
-          fetch-depth: 0                 #    full git history: SonarQube needs it to spot "new code"
       - uses: actions/setup-python@v7    # 2. install Python 3.12
         with:
           python-version: "3.12"
@@ -23,59 +28,10 @@ jobs:
           cache-dependency-path: services/product-service/requirements-dev.txt
       - run: 'pip install --only-binary :all: -r requirements-dev.txt'   # 3. install packages
       - run: pytest -v --cov=. --cov-report=xml     # 4. run the tests + write coverage.xml
-
-      - name: SonarQube Cloud scan + quality gate   # 5. code review robot
-        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079  # v9.0.0
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}   # the secret you added in GitHub
-
-  scan-product-service:
-    needs: test-product-service          # only run if the tests passed
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read                     # read the code
-      packages: write                    # allowed to push images to ghcr.io
-    env:
-      IMAGE: ghcr.io/praveengadiparthi-max/shoplite-product-service
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build image
-        run: |
-          docker build -t product-service:ci \
-            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
-            services/product-service
-
-      - name: Trivy scan (fail on CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+      - uses: actions/upload-artifact@v7            # 5. hand coverage.xml to the sonar job
         with:
-          image-ref: product-service:ci
-          version: v0.77.0           # same Trivy version as on your laptop
-          severity: CRITICAL         # only care about the worst problems
-          ignore-unfixed: true       # skip holes that have no fix yet
-          exit-code: "1"             # found any? → exit 1 → red ❌
-
-      # ---- only reached if tests, SonarQube and Trivy all passed ----
-
-      - name: Log in to GitHub Container Registry
-        if: github.event_name == 'push'      # pushes to main only, not pull requests
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}   # hand the secret over as an env variable...
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin   # ...not pasted into the script
-
-      - name: Tag and push image
-        if: github.event_name == 'push'
-        run: |
-          SHORT_SHA=$(git rev-parse --short HEAD)       # e.g. 6814528
-          docker tag product-service:ci $IMAGE:$SHORT_SHA
-          docker tag product-service:ci $IMAGE:latest
-          docker push $IMAGE:$SHORT_SHA
-          docker push $IMAGE:latest
-          echo "Pushed $IMAGE:$SHORT_SHA" >> $GITHUB_STEP_SUMMARY
-
-      - name: Explain the failure
-        if: failure()                        # only runs when a step above failed
-        run: echo "A gate failed (Trivy or push). The image was NOT pushed. Read the red step above."
+          name: coverage-product-service
+          path: services/product-service/coverage.xml
 
   test-user-service:
     runs-on: ubuntu-latest
@@ -103,6 +59,10 @@ jobs:
           cache-dependency-path: services/user-service/requirements-dev.txt
       - run: 'pip install --only-binary :all: -r requirements-dev.txt'
       - run: pytest -v --cov=. --cov-report=xml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-user-service
+          path: services/user-service/coverage.xml
 
   test-order-service:
     runs-on: ubuntu-latest
@@ -130,3 +90,90 @@ jobs:
           cache-dependency-path: services/order-service/requirements-dev.txt
       - run: 'pip install --only-binary :all: -r requirements-dev.txt'
       - run: pytest -v --cov=. --cov-report=xml   # product-service is mocked, so it is NOT needed here
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-order-service
+          path: services/order-service/coverage.xml
+
+  # ============ 2. SONAR (waits for all 3 test jobs) ============
+
+  sonar:
+    needs: [test-product-service, test-user-service, test-order-service]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0                 # full git history: SonarQube needs it to spot "new code"
+
+      # collect the 3 coverage files, each back into its own service folder
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-product-service
+          path: services/product-service
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-user-service
+          path: services/user-service
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-order-service
+          path: services/order-service
+
+      - name: SonarQube Cloud scan + quality gate
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079  # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}   # the secret you added in GitHub
+
+  # ============ 3. BUILD + SCAN + PUSH (one job, run 4 times: a matrix) ============
+
+  build-scan-push:
+    needs: sonar                         # only if all tests AND the quality gate passed
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false                   # if one service fails, still finish the others
+      matrix:
+        service: [product-service, user-service, order-service, frontend]
+    permissions:
+      contents: read                     # read the code
+      packages: write                    # allowed to push images to ghcr.io
+    env:
+      IMAGE: ghcr.io/praveengadiparthi-max/shoplite-${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image
+        run: |
+          docker build -t ${{ matrix.service }}:ci \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            services/${{ matrix.service }}
+
+      - name: Trivy scan (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: ${{ matrix.service }}:ci
+          version: v0.77.0           # same Trivy version as on your laptop
+          severity: CRITICAL         # only care about the worst problems
+          ignore-unfixed: true       # skip holes that have no fix yet
+          exit-code: "1"             # found any? → exit 1 → red ❌
+
+      # ---- only reached if tests, SonarQube and Trivy all passed ----
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'      # pushes to main only, not pull requests
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}   # hand the secret over as an env variable...
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin   # ...not pasted into the script
+
+      - name: Tag and push image
+        if: github.event_name == 'push'
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)       # e.g. 6814528
+          docker tag ${{ matrix.service }}:ci $IMAGE:$SHORT_SHA
+          docker tag ${{ matrix.service }}:ci $IMAGE:latest
+          docker push $IMAGE:$SHORT_SHA
+          docker push $IMAGE:latest
+          echo "Pushed $IMAGE:$SHORT_SHA" >> $GITHUB_STEP_SUMMARY
+
+      - name: Explain the failure
+        if: failure()                        # only runs when a step above failed
+        run: echo "A gate failed (Trivy or push). The image was NOT pushed. Read the red step above."
