@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault      # block risky kernel actions
       containers:
         - name: order-service
-          image: order-service:v2
+          image: ghcr.io/praveengadiparthi-max/shoplite-order-service:d8c1f53  # built + checked by CI
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8002

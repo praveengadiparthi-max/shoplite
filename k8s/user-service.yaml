@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault      # block risky kernel actions
       containers:
         - name: user-service
-          image: user-service:v2
+          image: ghcr.io/praveengadiparthi-max/shoplite-user-service:d8c1f53  # built + checked by CI
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8003

@@ -21,7 +21,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: frontend
-          image: frontend:v2
+          image: ghcr.io/praveengadiparthi-max/shoplite-frontend:d8c1f53  # built + checked by CI
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
